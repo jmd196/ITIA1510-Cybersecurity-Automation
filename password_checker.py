@@ -159,6 +159,48 @@ def read_audit_log(log_path):
     return entries
 
 
+def is_valid_account_name(name):
+    """Return True if the account name meets the plain name requirements."""
+    # A length limit catches many planted instructions because they are usually longer than a normal account name.
+    ## len() counts the characters in name. If the count is more than 30, return False ends the function.
+    if len(name) > 30:
+        return False
+
+    # Only letters, digits, spaces, and hyphens are allowed in a plain account name.
+    ## for checks one character at a time. isalnum() returns True for a letter or a digit.
+    for character in name:
+        ## and means all three conditions must be true before the character is refused.
+        if character.isalnum() == False and character != " " and character != "-":
+            return False
+
+    # If none of the characters were refused, the name meets the requirements.
+    return True
+
+
+def find_planted_lines(filepath):
+    """Return the line number and account name of each suspicious credential line."""
+    found = []
+    line_number = 0
+
+    with open(filepath, "r") as f:
+        for line in f:
+            # Blank lines are counted too so the line numbers match the ones shown in the text editor.
+            ## Each time the loop reads a line, 1 is added before checking whether the line is blank.
+            line_number = line_number + 1
+
+            # Blank lines are not scanned because they do not contain an account name.
+            if line.strip() != "":
+                ## rstrip() removes the newline, and split() separates the fields at each comma.
+                ## Index 0 is the first field, which contains the account name.
+                account = line.rstrip("\n").split(",")[0]
+
+                # Only refused account names are added to the list. Passwords are not included.
+                if is_valid_account_name(account) == False:
+                    found.append({"line": line_number, "account": account})
+
+    return found
+
+
 def check_length(password, policy):
     """Checks password length against the policy thresholds. Takes a password string and policy dictionary. Returns (length_ok, length_verdict)."""
     # This finds the number of characters in the password.
@@ -405,6 +447,7 @@ def audit_password(account, username, password, rotation_interval, known_breache
 if __name__ == "__main__":
 
     # The credentials and breach list are loaded from text files so the data can change without changing the Python code.
+    # The audit still reads only credentials.txt because attack_credentials.txt is a separate detection example, not trusted audit input.
     credentials = load_credentials("credentials.txt")
     known_breached = load_breached("breached.txt")
     report_lines = []
@@ -504,3 +547,14 @@ if __name__ == "__main__":
     ## len() counts the dictionaries returned by read_audit_log(), and str() converts the count to text for printing.
     entries = read_audit_log(AUDIT_LOG)
     print(AUDIT_LOG + " holds " + str(len(entries)) + " entries")
+
+    # Both files are scanned separately so the planted line is reported without being used in the password audit.
+    ## Each dictionary key is a filename and its value is the list returned by find_planted_lines().
+    suspicious = {
+        "credentials.txt": find_planted_lines("credentials.txt"),
+        "attack_credentials.txt": find_planted_lines("attack_credentials.txt")
+    }
+
+    # Write mode replaces the previous scan results so the JSON file shows the current findings.
+    with open("suspicious_lines.json", "w") as f:
+        json.dump(suspicious, f, indent=2)
